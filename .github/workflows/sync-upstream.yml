@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
       - name: Merge upstream
         run: |
@@ -18,5 +19,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/CMToolbox/WARP.yaml.git
           git fetch upstream main
-          git merge upstream/main --no-edit -X ours || true
-          git push origin main
+          git merge upstream/main --no-edit -X ours
+          git push origin HEAD:main
