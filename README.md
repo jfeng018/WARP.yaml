@@ -98,44 +98,36 @@
 客户端 → 🏠 落地选择（选 🇯🇵 日本-住宅-1）→ 🚀 节点选择（WARP 载体）→ 目标站点
 ```
 
+#### 4.1 可选：AI 服务单独分流（🤖 AI智能体）
+
+订阅还内置了「**🤖 AI智能体**」分组（`type: select`），统一承接国外 AI 服务流量（由在线规则集 `ai` 分流）。
+它的成员为 `🏠 落地选择` + 全部链式落地节点（按添加顺序）+ 全部 VPN Gate 落地节点（与「🏠 落地选择」的落地/链式成员及排序完全相同），
+**默认第一项是 `🏠 落地选择`**（自动跟随「🏠 落地选择」的选择结果；本身不直接列 `🚀 节点选择`，需要 WARP 时由「🏠 落地选择」的默认首项承接）。
+
+- **默认行为（两组都不动）**：`🤖 AI智能体` 默认 `🏠 落地选择` → `🏠 落地选择` 默认 `🚀 节点选择` → AI 与非 AI 流量都走 WARP，与以前一致：
+  `客户端 → 🤖 AI智能体（默认 🏠 落地选择）→ 🏠 落地选择（默认 🚀 节点选择）→ 🚀 节点选择（WARP 载体）→ 目标站点`。
+- **场景 A（全局使用住宅 IP）**：只需在「🏠 落地选择」里选一个住宅落地节点，`🤖 AI智能体` **保持默认 `🏠 落地选择` 不动**即可自动跟随同一落地出口
+  ——**非 AI 与 AI 流量都走该住宅落地**，不会出现「其它流量走住宅、AI 漏走 WARP」的情况，不需要手动同步两个分组：
+  `客户端 → 🤖 AI智能体（默认 🏠 落地选择）→ 🏠 落地选择（选 🇯🇵 日本-住宅-1）→ 🚀 节点选择（WARP 载体）→ 落地节点 → 目标站点`。
+- **场景 B（只为 AI 单独分流）**：「🏠 落地选择」保持默认（首项 `🚀 节点选择` = 不套落地），只在「🤖 AI智能体」里直接选某个住宅 / VPN Gate / 自定义链式落地节点。
+  这样只有命中 AI 规则（`RULE-SET,ai,🤖 AI智能体`）的流量走该落地节点，其余境外流量仍走「🏠 落地选择」（WARP）：
+  `客户端 → 🤖 AI智能体（选 🇯🇵 日本-住宅-1）→ 🚀 节点选择（WARP 载体）→ 落地节点 → 目标站点`
+  （链式代理与 VPN Gate 节点本身带 `dialer-proxy: "🚀 节点选择"`）。
+
 ### 5. 可选：链式落地代理（链式管理）
 
 除了内置的 VPN Gate 落地节点，管理面板还支持自己添加**链式落地代理**（SOCKS5 / HTTP / HTTPS 代理）：
 在「链式管理」面板点「添加代理」，可以**自定义代理**（填名称、协议、服务器、端口、可选用户名密码）
-或从 **CM 代理池**（项目自有代理列表仓库）里挑选已通过验证的代理一键添加。链式落地节点会渲染成标准 mihomo
-`socks5` / `http` 节点（HTTPS 代理写成 `http` + `tls: true` + `skip-cert-verify: true`，**跳过证书校验**，
-并强制 `alpn: ["http/1.1"]` 只协商 HTTP/1.1，避免客户端回落到 h2 导致连不上），
-统一带 `dialer-proxy: "🚀 节点选择"`（先经 WARP 再走落地代理），并按添加顺序排进「🏠 落地选择」分组。
-
-- 添加前必须通过代理可用性验证：经代理 CONNECT `www.iplocate.io:443` 并查询出口 IP，验证不通过不允许写入；
-  `/api/check` 验证成功时会签发一个短期**验证凭据**（`verifyToken`，HMAC-SHA256，绑定 `协议 / 地址 / 端口 / 用户名 / 密码`，
-  签名原文用 JSON 数组编码避免分隔符歧义，15 分钟内有效），添加时带上它可免于重复验证；**没有、无效或已过期的凭据一律由后端重新验证**，
-  `source` 字段只影响节点命名（自定义用 `name`，CM 代理池用 `baseName` 自动编号），不再决定是否跳过验证；
-- 节点名全局唯一：不得与已有链式节点重名，也不得撞上 WARP 节点名（`AmneziaWG-N` / `MASQUE_H2-N` / `MASQUE_H3-N`）、
-  VPN Gate 落地节点名（`*-住宅-N` / `*-机房-N`）或 mihomo 保留名（`🚀 节点选择` 等）；
-- 同一 `协议 + 地址 + 端口 + 用户名` 的代理只允许保存一次；IPv6 地址统一按规范化形态保存
-  （小写、去前导零、最长零段压缩为 `::`，如 `2001:0DB8:0:0:0:0:0:1` 与 `2001:db8::1` 视为同一个地址），
-  因此换一种等价写法无法绕过查重；内嵌 IPv4 的 IPv6 字面量（如 `::ffff:1.2.3.4`）会被统一存成十六进制形态
-  （`::ffff:102:304`），地址语义与连接目标不变；
-- CM 代理池条目的节点名由后端自动编号：`<国旗> <中文国名>-<协议大写>-<序号>`（如 `🇺🇸 美国-HTTP-1`），
-  同前缀从 1 开始递增、空洞不复用（已有 -1、-3 时新增 -4）；
-- 用户名与密码要么都填、要么都留空（只填一个会被前后端同时拒绝）；
-- **可用性测试**：单个节点的测试失败会自动重试，**最多尝试 3 次**（任一次成功即判可用，三次都失败才判定不可用），
-  避免网络波动或单次丢包误判；重试间隔会显示在状态里（`测试中（2/3）…`）；
-- **首次打开自动测试 + 5 分钟缓存**：第一次进入管理面板时，对还没有有效缓存的节点自动执行一次测试，
-  结果（可用 / 不可用）记在浏览器 `localStorage`（`warp.chain.test.cache.v1`）**5 分钟**内有效；
-  刷新或再次进入时，缓存仍在有效期内的节点直接展示缓存结果并跳过测试，过期或没有缓存的节点重新测试；
-  手动「测试」与「全部测试」的结果同样会刷新缓存，删除节点会同时清掉它的缓存；
-- **拖拽排序**：在面板里拖动节点卡片即可调整顺序（卡片左侧手柄是拖动提示，按下「测试 / 删除」按钮不会触发拖拽），
-  松手后顺序立即保存到 `chain:nodes:v1` 的数组顺序，订阅 YAML 的 `proxies:` 与「🏠 落地选择」分组随之按新顺序输出。
+或从 **CM 代理池**（项目自有代理列表仓库）里挑选已通过验证的代理一键添加。
 
 ### ❓ 常见问题
 
 - **提示「注册服务暂时不可用，请稍后重试」**：上游注册服务偶发不可用或被限流（`error code: 1015`），
   等一会儿再点一次即可；面板里会显示本次已尝试的次数，方便判断是否真的发出过请求。
-- **只能看到登录框、样式全没了**：管理面板的页面/样式/脚本是从 `ADMIN_RAW_BASE` 反代下来的，
-  raw 拉不到时就只剩内置的精简登录页（依然能登录，接口可用 curl 调）。确认仓库是公开的，
-  或把 `ADMIN_RAW_BASE` 改成你自己的仓库地址。
+- **打开 `/` 显示「管理登录页加载失败」（502）或面板样式全没了**：登录页与管理面板的页面/样式/脚本
+  都是从 `ADMIN_RAW_BASE` 反代下来的，raw 拉不到时 `/` 会直接返回 502 报错页（不再提供内置精简登录页），
+  报错页会给出当前源地址、失败原因和换源步骤。按提示确认仓库公开、`admin/` 路径正确，
+  或在 Cloudflare 环境变量（`wrangler.toml` 的 `[vars]`）里把 `ADMIN_RAW_BASE` 换成可访问的仓库源后重试。
 - **登录一直 401 / 429**：401 是密码错，429 是失败太多被限流 10 分钟。
 - **订阅返回 404**：`token` 不对（或刚被重置过），回面板重新复制链接。
 
@@ -160,7 +152,7 @@
 ```
 _worker.js         后端唯一入口（Worker 与 Pages 高级模式共用），含 mihomo 订阅模板
 wrangler.toml      Workers 部署配置（KV 绑定 + 默认环境变量）
-admin/login.html   登录页（反代自 ADMIN_RAW_BASE，拉不到时回退内置精简版）
+admin/login.html   登录页（反代自 ADMIN_RAW_BASE，拉不到时返回 502 报错页）
 admin/index.html   管理面板
 admin/app.css      面板与登录页共用样式
 admin/app.js       面板逻辑（原生 JS）
@@ -260,23 +252,29 @@ AmneziaWG 额外含一个不带端口的 `engage.cloudflareclient.com` 条目（
   - `MASQUE.ipv6s`（H3）：`2606:4700:103::1`、`2606:4700:103::2`、`2606:4700:104::1`、`2606:4700:104::2`（复用 7 端口）
   - `MASQUE_H2.ipv6s`：`2606:4700:103::/48`、`2606:4700:104::/48`（复用 7 端口）
 
-策略组共 **3 个**（分组名以 emoji 开头，便于在客户端里一眼区分用途）：
+策略组共 **4 个**（组名均以 emoji 开头，便于在客户端里一眼区分用途）：
 
 | 分组 | 类型 | 内容 |
 | --- | --- | --- |
 | `🚀 节点选择` | `select` | `⚡ 自动选择` + 全部 102 个 WARP 节点 + `DIRECT`（共 104 项） |
 | `⚡ 自动选择` | `url-test` | 全部 102 个 WARP 节点（`interval: 150`、`tolerance: 50`、`url: https://www.gstatic.com/generate_204`） |
+| `🤖 AI智能体` | `select` | `🏠 落地选择` + 全部链式落地节点（按添加顺序）+ 全部 VPN Gate 落地节点（与 `🏠 落地选择` 的落地/链式成员及排序完全相同），**默认第一项是 `🏠 落地选择`**（自动跟随 `🏠 落地选择` 的选择结果；本身不直接列 `🚀 节点选择`，需要 WARP 时由 `🏠 落地选择` 的默认首项承接），专门承接国外 AI 流量 |
 | `🏠 落地选择` | `select` | `🚀 节点选择` + 全部链式落地节点（「链式管理」面板添加的 SOCKS5 / HTTP / HTTPS 代理，按添加顺序）+ 全部 VPN Gate 落地节点（最多 48 个：KV 库存 + 上游最新版去重合并；上游拉取失败时只有库存），**默认第一项是 `🚀 节点选择`**（不套落地）；链式节点按添加顺序排在 VPN Gate 之前，VPN Gate 成员**先排序再添加**：国家代码升序 → `住宅` 优先于 `机房` → 序号数值升序（`🇯🇵 日本-住宅-2` 在 `🇯🇵 日本-住宅-10` 前），`proxies:` 里落地节点的定义顺序不受影响 |
 
-`rules:` 里 `RULE-SET,proxy-domain,...` 与兜底 `MATCH,...` 指向 `🏠 落地选择`，其余规则不变
+`rules:` 里 `RULE-SET,ai,🤖 AI智能体` 位于 `RULE-SET,proxy-domain,🏠 落地选择` 之前：命中 AI 规则集的国外 AI 流量
+先走 `🤖 AI智能体` 分组；`RULE-SET,proxy-domain,...` 与兜底 `MATCH,...` 仍指向 `🏠 落地选择`，其余规则不变
 （内网 / 私有域名 / 国内域名 / 国内 IP / `GEOIP,CN` 一律 `DIRECT`，广告 `REJECT`）。
-所以落地分组保持默认首项 `🚀 节点选择` 时，代理流量走「🏠 落地选择 → 🚀 节点选择 → ⚡ 自动选择」，
-与只保留 WARP 时的行为等价；把「🏠 落地选择」切到某个 `🇯🇵 日本-住宅-1` 这类节点才是链式出口。
+AI 规则集 `ai` 使用社区在线维护的 `category-ai-!cn`：
+`https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ai-!cn.yaml`（`interval: 86400`，24h 自动更新），
+覆盖 OpenAI/ChatGPT、Claude、Gemini、Copilot、Grok 等常见国外 AI 网站、API、模型与开发辅助服务。
+所以两个分组都保持默认时，AI 流量走「🤖 AI智能体 → 🏠 落地选择 → 🚀 节点选择 → ⚡ 自动选择」，普通代理流量走「🏠 落地选择 → 🚀 节点选择 → ⚡ 自动选择」，
+与只保留 WARP 时的行为等价；在「🏠 落地选择」选某个 `🇯🇵 日本-住宅-1` 这类节点则全局住宅（AI 自动跟随），只在「🤖 AI智能体」里直接选这类节点则只为 AI 单独套链式落地。
 
-订阅正文由 `_worker.js` 内嵌的 `MIHOMO_TEMPLATE` 渲染，占位符只有五个：`__PROXIES__`（WARP 节点列表）、
+订阅正文由 `_worker.js` 内嵌的 `MIHOMO_TEMPLATE` 渲染，占位符只有六个：`__PROXIES__`（WARP 节点列表）、
 `__NODE_NAMES__`（分组里的 WARP 节点名）、`__CHAIN_PROXIES__`（链式落地节点列表，无节点时整行删除）、
 `__VPNGATE_PROXIES__`（落地节点列表，无节点时整行删除）、
-`__LANDING_PROXIES__`（落地分组的成员，渲染为 `["🚀 节点选择"]` 或 `["🚀 节点选择", 链式节点..., "🇦🇺 澳大利亚-住宅-1", "🇯🇵 日本-住宅-1", ...]`，首项固定，链式节点按添加顺序、VPN Gate 节点先排序再添加），
+`__LANDING_PROXIES__`（只注入 `🏠 落地选择` 分组的成员，首项固定 `🚀 节点选择`，渲染为 `["🚀 节点选择"]` 或 `["🚀 节点选择", 链式节点..., "🇦🇺 澳大利亚-住宅-1", "🇯🇵 日本-住宅-1", ...]`，链式节点按添加顺序、VPN Gate 节点先排序再添加）、
+`__AI_PROXIES__`（只注入 `🤖 AI智能体` 分组的成员，首项固定 `🏠 落地选择`，其余成员与 `__LANDING_PROXIES__` 去掉首项后的成员完全一致；空落地/链式时退化为 `["🏠 落地选择"]`），
 **按行替换、注释行不动**；渲染完还会自检一遍，若仍有 `__XXX__` 残留会直接报错。
 MASQUE 节点的 `sni` 从内置的域名池随机取（`随机SNI域名()`），所以每次拉订阅拿到的 `sni` 会不一样，属正常现象。
 MASQUE 节点的 `ip-stack.mode` 统一输出 `auto`，不再硬编码 `gvisor`，因此没有 `with_gvisor` 构建标签的 mihomo 内核也能加载整份配置。
@@ -300,7 +298,7 @@ profile-update-interval: 24
 ### 住宅落地（VPN Gate OpenVPN）
 
 YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染成 mihomo **原生 openvpn 出站**节点
-（`.ovpn` 里的 `ca` / `cert` / `key` 全部内联，所以不需要额外进程或 sidecar），放进「🏠 落地选择」分组：
+（`.ovpn` 里的 `ca` / `cert` / `key` 全部内联，所以不需要额外进程或 sidecar），放进「🏠 落地选择」与「🤖 AI智能体」分组（两组含同一批 VPN Gate 成员，首项分别为 `🚀 节点选择` 与 `🏠 落地选择`）：
 
 - **来源**：`https://www.vpngate.net/api/iphone/` 的 CSV（第 14 列是整份 `.ovpn` 的 base64），请求带
   `User-Agent: Warp.yaml`，**6 秒超时**，只认 2xx 响应；**流式读取**响应体，超时 / 读取中断时保留已完整收到的
@@ -372,10 +370,13 @@ YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染�
   读取直连 KV（不进 300s 内存缓存）、写入立即生效；只读路径（`GET /api/chain`、`/sub`）对 KV 缺失 / JSON 损坏 /
   读失败按空列表容错；写路径（`POST /api/chain`、`PATCH /api/chain`、`DELETE /api/chain`）遇到 KV 读失败或已有数据损坏会返回 500、
   拒绝写入，避免把存量节点覆盖或清空。
-- **验证**：`POST /api/check` 与添加前校验共用同一实现——经代理 CONNECT `www.iplocate.io:443`，
-  用内置 TLS 客户端（TLS 1.3 / 1.2，支持 AES-GCM 与 ChaCha20-Poly1305）握手后 `GET /api/lookup`
+- **验证**：`POST /api/check` 与添加前校验共用同一实现——经代理 CONNECT `speed.cloudflare.com:443`，
+  用内置 TLS 客户端（TLS 1.3 / 1.2，支持 AES-GCM 与 ChaCha20-Poly1305）握手后 `GET /meta`
+  （带请求头 `Host: speed.cloudflare.com`、`Referer: https://speed.cloudflare.com/`、`Accept: application/json`）
   取出口 IP / 国家 / 城市，超时 12 秒；HTTPS 代理连接显式 `insecure: true` **跳过证书校验**
-  （`acceptCertificate` 本来也不校验证书链）。返回 `{success, ip, country, countryCode, city, responseTime, error}`，
+  （`acceptCertificate` 本来也不校验证书链）。返回 `{success, ip, country, countryCode, city, meta, responseTime, error}`：
+  `ip` 来自 `/meta` 的 `clientIp`，`country` 与 `countryCode` 均来自 `country`（两位国家码，`countryCode` 转大写），
+  `city` 来自 `city`（缺失时回退 `colo.city`）；`meta` 成功时为 Cloudflare `/meta` 返回的完整 JSON 对象，失败时为 `null`。
   失败同样 HTTP 200（`success: false` + 可读 `error`），只有请求体非法才返回 400 `{ok:false, error}`；
   验证成功时额外返回 `verifyToken`（见下）。
 - **添加**：`POST /api/chain` 先做命名 / 去重检查，再做添加前验证：请求体可携带 `verifyToken`
@@ -421,7 +422,7 @@ YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染�
   `tls: true` + `skip-cert-verify: true` + `alpn: ["http/1.1"]`，强制只协商 HTTP/1.1，防止客户端回落到 h2）
   带 `dialer-proxy: "🚀 节点选择"`，可选 `username` / `password`
   （仅两者都非空时输出），不输出 `udp`；按当前节点顺序（KV 数组顺序，默认添加顺序，可在面板拖拽调整）排在
-  VPN Gate 节点之前进入「🏠 落地选择」。
+  VPN Gate 节点之前进入「🏠 落地选择」与「🤖 AI智能体」（两组共享这批链式与 VPN Gate 成员，首项分别为 `🚀 节点选择` 与 `🏠 落地选择`）。
   未添加任何链式节点时 YAML 输出与未启用该功能时等价（占位行整行删除、不留空行）。
 - **不改动的部分**：小火箭（Shadowrocket）订阅分支不含链式节点；`/stats` 不统计链式落地节点；
   链式节点不进入「🚀 节点选择」「⚡ 自动选择」分组。
@@ -430,7 +431,7 @@ YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染�
 
 | 方法 | 路径 | 鉴权 | 作用 |
 | --- | --- | --- | --- |
-| GET | `/` | 否 | 登录页（反代 raw，失败回退内置页）；已持有有效会话时 302 → `/admin/` |
+| GET | `/` | 否 | 登录页（反代 raw，失败返回 502 报错页并提示检查/更换 `ADMIN_RAW_BASE`）；已持有有效会话时 302 → `/admin/` |
 | POST | `/api/login` | 否 | `{"password":"..."}`，成功下发 Cookie 并返回 `key` |
 | POST | `/api/logout` | 是 | 清除 Cookie |
 | GET | `/api/status` | 是 | 面板状态（缺订阅 token 时自动创建，幂等） |
@@ -438,7 +439,7 @@ YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染�
 | POST | `/api/subtoken/reset` | 是 | 重新生成订阅 token |
 | POST | `/api/reg` | 是 | 注册凭证（`stage`: `wg` / `masque` / `all`） |
 | GET | `/api/keys` | 是 | 导出完整凭证（**唯一含私钥的接口**） |
-| POST | `/api/check` | 是 | 验证链式代理可用性：请求 `{protocol, host, port, username?, password?}`，返回 `{success, ip, country, countryCode, city, responseTime, error}`（失败也 200，请求体非法 400）；验证成功时额外返回 `verifyToken`（HMAC-SHA256，绑定 协议 / 地址 / 端口 / 用户名 / 密码，15 分钟内有效，签发失败为空串） |
+| POST | `/api/check` | 是 | 验证链式代理可用性：请求 `{protocol, host, port, username?, password?}`，返回 `{success, ip, country, countryCode, city, meta, responseTime, error}`（`ip`/`country`/`countryCode`/`city` 取自 `speed.cloudflare.com/meta` 的 `clientIp`/`country`/`country`/`city`，`meta` 成功为 `/meta` 完整 JSON 对象、失败为 `null`；失败也 200，请求体非法 400）；验证成功时额外返回 `verifyToken`（HMAC-SHA256，绑定 协议 / 地址 / 端口 / 用户名 / 密码，15 分钟内有效，签发失败为空串） |
 | GET | `/api/chain` | 是 | 列出全部链式落地节点：`{ok:true, nodes:[...]}` |
 | POST | `/api/chain` | 是 | 添加链式落地节点：自定义 `{source:"custom", name, protocol, host, port, username?, password?, verifyToken?}`；CM 代理池 `{source:"cm", baseName, protocol, host, port, username?, password?, verifyToken?}`（自动编号）。携带有效 `verifyToken` 时免重复验证，**没有 / 无效 / 过期的 `verifyToken` 一律由后端重新执行代理验证**（`source` 只影响命名）；成功 `{ok:true, node}`，冲突 409（`NAME_CONFLICT` / `DUPLICATE_PROXY`），验证失败 400（`CHECK_FAILED`） |
 | PATCH | `/api/chain` | 是 | 重排链式落地节点顺序：请求 `{order:["id1","id2",...]}`（必须是当前全部节点 id 的完整无重复集合），按该顺序写回 `chain:nodes:v1`；成功 `{ok:true, nodes:[...]}`，非法入参 400 `INVALID_ORDER`，集合不完整 / 重复 / 未知 id 409 `ORDER_MISMATCH`，KV 读失败或损坏 500（不覆盖存量） |
@@ -504,8 +505,8 @@ Cloudflare 最终一致机制决定，通常很快）。
 1. **注册依赖上游注册服务的可用性**。上游偶发不可用或被 Cloudflare 限流（`error code: 1015`）；
    代码会在多个入口间随机切换并在入口内降级版本，但仍需要接受偶发失败并重试。
 2. **私钥保存在 KV 里**。`GET /api/keys` 会明文返回私钥，仅限管理员自用导出；请确保 `ADMIN` 足够强，并只在可信网络下调用。
-3. **管理页静态资源依赖 `ADMIN_RAW_BASE`**。仓库未公开或 raw 不可达时，只有内置的精简登录页可用，完整面板加载不出来
-   （登录仍可用，接口可用 curl 调）。
+3. **登录页与管理页静态资源都依赖 `ADMIN_RAW_BASE`**。仓库未公开或 raw 不可达时，登录页和完整面板都加载不出来
+   （`/` 返回 502 报错页提示检查/更换 `ADMIN_RAW_BASE`），请确认仓库公开或改用可访问的源地址。
 4. **订阅 token 没有过期时间**，只随「重置链接」变化；泄露后请立即重置。
 5. **VPN Gate 落地节点是公共中继，不保证可用**。中继由志愿者提供、列表几小时换一批，节点可能随时下线、
    限速、端口不可达或握手被拒（`AUTH_FAILED`）。拉不到列表时改用 KV 里的旧库存兜底（最多 24 个），订阅照常可用；
@@ -525,8 +526,9 @@ Cloudflare 最终一致机制决定，通常很快）。
    在 Concord 修复前请用 mihomo 内核客户端（Clash Verge Rev / Clash Party / FlClash ≤ 0.9.5）。
    另外内核最低版本要求为 **v1.19.25**（`type: openvpn` 自该版本引入，低版本会拒绝整份配置），
    建议 **≥ v1.19.29**。
-10. **链式代理验证依赖 `www.iplocate.io` 与 Cloudflare TCP sockets**。`/api/check` 与自定义代理的添加前校验
-    都要经代理 CONNECT `www.iplocate.io:443` 后查询出口信息，并依赖 Worker 的 `cloudflare:sockets` 能力
+10. **链式代理验证依赖 `speed.cloudflare.com` 与 Cloudflare TCP sockets**。`/api/check` 与自定义代理的添加前校验
+    都要经代理 CONNECT `speed.cloudflare.com:443` 后请求 `GET /meta`（带 `Host: speed.cloudflare.com`、
+    `Referer: https://speed.cloudflare.com/`）查询出口信息，并依赖 Worker 的 `cloudflare:sockets` 能力
     （`connect()`）；CM 代理池条目在面板里验证通过后，添加时会带上 `/api/check` 签发的 `verifyToken` 免重复验证，
     没有、无效或过期的 `verifyToken` 一律由后端重新校验；目标站点不可达、被限流、
     代理不支持 CONNECT / 认证失败 / 超时（12 秒）都会判定为不可用。
@@ -537,7 +539,7 @@ Cloudflare 最终一致机制决定，通常很快）。
     请像保管密码一样保管订阅链接，泄露后立即在面板重置订阅 token。CM 代理池列表由项目自有代理列表仓库
     （`EDT-Pages/Proxy-List`）维护，代理本身由自有代理池提供；节点可用性仍可能随网络状况变化，失效时请重新测试或更换。
 12. **链式落地节点不计入 `/stats`**，也不进入「🚀 节点选择」「⚡ 自动选择」分组，只追加到 `proxies:`
-    与「🏠 落地选择」；小火箭订阅不包含链式节点。链式节点的「全部测试」（含首次访问自动测试，单项最多尝试 3 次）
+    以及「🏠 落地选择」「🤖 AI智能体」（两组共享这批链式成员，首项分别为 `🚀 节点选择` 与 `🏠 落地选择`）；小火箭订阅不包含链式节点。链式节点的「全部测试」（含首次访问自动测试，单项最多尝试 3 次）
     与 CM 代理池验证都由浏览器并发调用 `/api/check`（每个代理一次请求）；CM 池按地区验证（每次只验证当前选中的地区，并发 6），
     避免一次性对上千条代理发起验证与渲染。测试结果缓存只在浏览器本机 `localStorage`（5 分钟有效），
     不写入 KV、不影响订阅内容；节点顺序保存在 `chain:nodes:v1` 的数组顺序里（面板拖拽排序 → `PATCH /api/chain`）。

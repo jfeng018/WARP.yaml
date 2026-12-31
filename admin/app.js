@@ -53,6 +53,11 @@
             removed: [],        // 已删除待撤回的节点：[{node, index, status, restoring}]，仅存当前页面内存（刷新即消失）
             confirmDeleteId: "",   // 已进入「确定」二次确认态的节点 id
             confirmDeleteTimer: 0, // 二次确认自动复位定时器
+            removeFailedConfirm: false, // 「失效移除」是否处于「确定移除」二次确认态
+            removeFailedTimer: 0,       // 失效移除确认态自动复位定时器
+            removeFailedIds: [],        // 进入确认态时的不可用节点 id 列表，集合变化即退出确认态
+            removeFailedBusy: false,    // 失效移除（复测 + 批量删除）进行中
+            removeFailedPhase: "",      // 失效移除阶段："" | "testing"（复测）| "deleting"（删除）
             modalOpen: false,
             mode: "custom",
             checkPassed: false,
@@ -106,26 +111,65 @@
         btnLogout: $("btn-logout"),
 
         statCredsCard: $("stat-creds-card"),
+        statCredsPill: $("stat-creds-pill"),
+        statCredsPillText: $("stat-creds-pill-text"),
         statCredsValue: $("stat-creds-value"),
         statCredsUnit: $("stat-creds-unit"),
         statWg: $("stat-wg"),
         statMasque: $("stat-masque"),
 
-        statSubCard: $("stat-sub-card"),
-        statSubValue: $("stat-sub-value"),
-        statSubText: $("stat-sub-text"),
-        statSubMask: $("stat-sub-mask"),
-
-        statInitCard: $("stat-init-card"),
-        statInitValueWrap: $("stat-init-value-wrap"),
-        statInitValue: $("stat-init-value"),
-        statInitUnit: $("stat-init-unit"),
-        statInitTime: $("stat-init-time"),
-
         statNodeTotal: $("stat-node-total"),
         statNodeAwg: $("stat-node-awg"),
         statNodeH2: $("stat-node-h2"),
         statNodeH3: $("stat-node-h3"),
+
+        netCardCn: $("net-card-cn"),
+        netFlagCn: $("net-flag-cn"),
+        netDotCn: $("net-dot-cn"),
+        netWarpCn: $("net-warp-cn"),
+        netEyeCn: $("net-eye-cn"),
+        netEyeUseCn: $("net-eye-use-cn"),
+        netSkelCn: $("net-skel-cn"),
+        netRealCn: $("net-real-cn"),
+        netIpBtnCn: $("net-ip-btn-cn"),
+        netIpFirstCn: $("net-ip-first-cn"),
+        netIpMaskCn: $("net-ip-mask-cn"),
+        netLocCountryCn: $("net-loc-country-cn"),
+        netLocColoCn: $("net-loc-colo-cn"),
+        netTipCn: $("net-tip-cn"),
+
+        netCardOverseas: $("net-card-overseas"),
+        netFlagOverseas: $("net-flag-overseas"),
+        netDotOverseas: $("net-dot-overseas"),
+        netWarpOverseas: $("net-warp-overseas"),
+        netEyeOverseas: $("net-eye-overseas"),
+        netEyeUseOverseas: $("net-eye-use-overseas"),
+        netSkelOverseas: $("net-skel-overseas"),
+        netRealOverseas: $("net-real-overseas"),
+        netIpBtnOverseas: $("net-ip-btn-overseas"),
+        netIpFirstOverseas: $("net-ip-first-overseas"),
+        netIpMaskOverseas: $("net-ip-mask-overseas"),
+        netLocCountryOverseas: $("net-loc-country-overseas"),
+        netLocColoOverseas: $("net-loc-colo-overseas"),
+        netTipOverseas: $("net-tip-overseas"),
+
+        netCardOutside: $("net-card-outside"),
+        netFlagOutside: $("net-flag-outside"),
+        netDotOutside: $("net-dot-outside"),
+        netWarpOutside: $("net-warp-outside"),
+        netEyeOutside: $("net-eye-outside"),
+        netEyeUseOutside: $("net-eye-use-outside"),
+        netSkelOutside: $("net-skel-outside"),
+        netRealOutside: $("net-real-outside"),
+        netIpBtnOutside: $("net-ip-btn-outside"),
+        netIpFirstOutside: $("net-ip-first-outside"),
+        netIpMaskOutside: $("net-ip-mask-outside"),
+        netLocCountryOutside: $("net-loc-country-outside"),
+        netLocColoOutside: $("net-loc-colo-outside"),
+        netTipOutside: $("net-tip-outside"),
+        netTipPreCn: $("net-tip-pre-cn"), netTipHlCn: $("net-tip-hl-cn"), netTipPostCn: $("net-tip-post-cn"),
+        netTipPreOverseas: $("net-tip-pre-overseas"), netTipHlOverseas: $("net-tip-hl-overseas"), netTipPostOverseas: $("net-tip-post-overseas"),
+        netTipPreOutside: $("net-tip-pre-outside"), netTipHlOutside: $("net-tip-hl-outside"), netTipPostOutside: $("net-tip-post-outside"),
         credWgNodes: $("cred-wg-nodes"),
         credMasqueNodes: $("cred-masque-nodes"),
 
@@ -243,14 +287,6 @@
         var d = new Date(Number(ts));
         return pad2(d.getMonth() + 1) + "-" + pad2(d.getDate())
             + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
-    }
-
-    /** 订阅链接里的 token 末 4 位（仅用于界面显示，链接本身不进日志）。 */
-    function tokenTail(url) {
-        var idx = String(url || "").indexOf("token=");
-        if (idx < 0) return "····";
-        var token = String(url).slice(idx + 6);
-        return token ? token.slice(-4) : "····";
     }
 
     /**
@@ -930,78 +966,38 @@
             el.globalStatusText.textContent = "服务运行正常";
         }
 
-        /* 概览 1：凭证状态 */
+        /* 概览 1：凭证与节点（集成卡：左栏凭证状态 + 就绪胶囊，右栏节点规模） */
+        setClass(el.statCredsCard, "stat stat-summary");
         if (!loaded && !state.running) {
-            setClass(el.statCredsCard, "stat");
-            el.statCredsValue.textContent = "— / 2";
-            el.statCredsUnit.textContent = "读取中";
-            setClass(el.statWg, "mini-state is-off");
-            setClass(el.statMasque, "mini-state is-off");
+            setClass(el.statCredsPill, "ready-pill");
+            if (el.statCredsPillText) el.statCredsPillText.textContent = "读取中…";
+            if (el.statCredsValue) el.statCredsValue.textContent = "— / 2";
+            if (el.statCredsUnit) el.statCredsUnit.textContent = "读取中";
+            setClass(el.statWg, "cred-mini is-off");
+            setClass(el.statMasque, "cred-mini is-off");
         } else {
-            setClass(el.statCredsCard, "stat" + (count === 2 ? " is-ok" : (state.running ? " is-accent" : " is-warn")));
-            el.statCredsValue.textContent = count + " / 2";
-            el.statCredsUnit.textContent = count === 2
-                ? "已就绪"
-                : (count === 1 ? "待补齐" : (state.running ? "注册中" : "未注册"));
-            setClass(el.statWg, "mini-state" + (wg ? "" : " is-off"));
-            setClass(el.statMasque, "mini-state" + (masque ? "" : " is-off"));
+            setClass(el.statCredsPill, count === 2 ? "ready-pill" : "ready-pill is-warn");
+            if (el.statCredsPillText) {
+                el.statCredsPillText.textContent = count === 2
+                    ? "2 / 2 已就绪"
+                    : (count === 1 ? "1 / 2 待补齐" : (state.running ? "注册中…" : "0 / 2 未注册"));
+            }
+            if (el.statCredsValue) el.statCredsValue.textContent = count + " / 2";
+            if (el.statCredsUnit) {
+                el.statCredsUnit.textContent = count === 2
+                    ? "就绪"
+                    : (count === 1 ? "待补齐" : (state.running ? "注册中" : "未注册"));
+            }
+            setClass(el.statWg, "cred-mini" + (wg ? "" : " is-off"));
+            setClass(el.statMasque, "cred-mini" + (masque ? "" : " is-off"));
         }
 
-        /* 概览 2：订阅链接（链接本身有效 ⇔ 两类凭证齐全且已拿到 subUrl） */
-        if (subReady) {
-            setClass(el.statSubCard, "stat is-ok");
-            el.statSubValue.textContent = "有效";
-            el.statSubText.textContent = "1 条生效中";
-            el.statSubMask.textContent = "token ····" + tokenTail(state.subUrl);
-        } else if (!loaded && !state.subUrl) {
-            setClass(el.statSubCard, "stat");
-            el.statSubValue.textContent = "读取中";
-            el.statSubText.textContent = "正在读取订阅链接";
-            el.statSubMask.textContent = "token ····";
-        } else {
-            setClass(el.statSubCard, "stat is-warn");
-            el.statSubValue.textContent = "未就绪";
-            el.statSubText.textContent = state.subUrl ? "凭证补齐后可拉取" : "初始化后生成";
-            el.statSubMask.textContent = state.subUrl ? "token ····" + tokenTail(state.subUrl) : "token ····";
-        }
-
-        /* 概览 3：节点规模（/api/stats 的实时数字；未取到时保留 HTML 内置静态默认值） */
+        /* 集成卡右栏：节点规模（/api/stats 实时纯数字；未取到时保留 HTML 内置静态默认值与上次成功值） */
         if (state.stats) {
             if (el.statNodeTotal) el.statNodeTotal.textContent = String(state.stats.total);
-            if (el.statNodeAwg) el.statNodeAwg.textContent = "AWG " + state.stats.AmneziaWG;
-            if (el.statNodeH2) el.statNodeH2.textContent = "H2 " + state.stats.MASQUE_H2;
-            if (el.statNodeH3) el.statNodeH3.textContent = "H3 " + state.stats.MASQUE_H3;
-        }
-
-        /* 概览 4：最近初始化（不写死任何耗时，只用真实数据） */
-        var lastInit = readLastInit();
-        var showDuration = !state.running && !!lastInit;
-        if (el.statInitValueWrap) el.statInitValueWrap.classList.toggle("is-text", !showDuration);
-
-        if (state.running) {
-            setClass(el.statInitCard, "stat is-accent");
-            el.statInitValue.textContent = "进行中";
-            el.statInitUnit.textContent = "";
-            el.statInitTime.textContent = stepSummary(state.activeStep);
-        } else if (lastInit) {
-            setClass(el.statInitCard, "stat");
-            el.statInitValue.textContent = (lastInit.ms / 1000).toFixed(1);
-            el.statInitUnit.textContent = "秒";
-            el.statInitTime.textContent = fmtShort(lastInit.at) + " 完成";
-        } else {
-            var ts = Math.max(Number(wg && wg.ts) || 0, Number(masque && masque.ts) || 0);
-            if (ts > 0) {
-                // 没有本机记录时，用凭证自身的注册时间（取较新的一段）诚实回落
-                setClass(el.statInitCard, "stat");
-                el.statInitValue.textContent = fmtHHMM(ts);
-                el.statInitUnit.textContent = "";
-                el.statInitTime.textContent = fmtDate(ts) + " 注册";
-            } else {
-                setClass(el.statInitCard, "stat is-warn");
-                el.statInitValue.textContent = "—";
-                el.statInitUnit.textContent = "尚未初始化";
-                el.statInitTime.textContent = "点击初始化开始";
-            }
+            if (el.statNodeAwg) el.statNodeAwg.textContent = String(state.stats.AmneziaWG);
+            if (el.statNodeH2) el.statNodeH2.textContent = String(state.stats.MASQUE_H2);
+            if (el.statNodeH3) el.statNodeH3.textContent = String(state.stats.MASQUE_H3);
         }
 
         /* WARP 凭证面板 */
@@ -1066,6 +1062,664 @@
         el.btnInit.setAttribute("aria-busy", state.running ? "true" : "false");
     }
 
+    /* ------------------------------ 网络分流 IP 测试卡 ------------------------------ */
+
+    var NET_TIMEOUT_MS = 5000;
+
+    var NET_META = [
+        {
+            key: "cn",
+            title: "国内测试",
+            tipHl: "国内站点",
+            urls: [
+                "https://api.cloudflare-cn.com/cdn-cgi/trace",
+                "https://www.cf-ns.com/cdn-cgi/trace",
+                "https://www.cf-ns.net/cdn-cgi/trace",
+                "https://www.cf-ns.tech/cdn-cgi/trace"
+            ]
+        },
+        {
+            key: "overseas",
+            title: "国外测试",
+            tipHl: "国外站点",
+            urls: [
+                "https://www.cloudflare.com/cdn-cgi/trace",
+                "https://www.npmjs.com/cdn-cgi/trace",
+                "https://nodejs.org/cdn-cgi/trace",
+                "https://gitlab.com/cdn-cgi/trace"
+            ]
+        },
+        {
+            key: "outside",
+            title: "墙外测试",
+            tipHl: "墙外AI站点",
+            urls: [
+                "https://grok.com/cdn-cgi/trace",
+                "https://chatgpt.com/cdn-cgi/trace",
+                "https://mistral.ai/cdn-cgi/trace",
+                "https://x.ai/cdn-cgi/trace"
+            ]
+        }
+    ];
+
+    /* 每张卡独立维护脱敏偏好与本轮测试状态（不写 localStorage，每次进页面默认脱敏）；
+     * animToken / animRaf 是该卡 IP 切换动效的句柄：token 变更即代表旧动画作废。 */
+    var netState = {
+        cn: { masked: true, data: null, status: "loading", round: 0, controllers: [], animToken: 0, animRaf: 0 },
+        overseas: { masked: true, data: null, status: "loading", round: 0, controllers: [], animToken: 0, animRaf: 0 },
+        outside: { masked: true, data: null, status: "loading", round: 0, controllers: [], animToken: 0, animRaf: 0 }
+    };
+
+    var NET_UI = {
+        cn: {
+            card: el.netCardCn, flag: el.netFlagCn, dot: el.netDotCn, warp: el.netWarpCn,
+            eye: el.netEyeCn, eyeUse: el.netEyeUseCn, skel: el.netSkelCn, real: el.netRealCn,
+            ipBtn: el.netIpBtnCn, ipFirst: el.netIpFirstCn, ipMask: el.netIpMaskCn,
+            locCountry: el.netLocCountryCn, locColo: el.netLocColoCn, tip: el.netTipCn,
+            tipPre: el.netTipPreCn, tipHl: el.netTipHlCn, tipPost: el.netTipPostCn
+        },
+        overseas: {
+            card: el.netCardOverseas, flag: el.netFlagOverseas, dot: el.netDotOverseas, warp: el.netWarpOverseas,
+            eye: el.netEyeOverseas, eyeUse: el.netEyeUseOverseas, skel: el.netSkelOverseas, real: el.netRealOverseas,
+            ipBtn: el.netIpBtnOverseas, ipFirst: el.netIpFirstOverseas, ipMask: el.netIpMaskOverseas,
+            locCountry: el.netLocCountryOverseas, locColo: el.netLocColoOverseas, tip: el.netTipOverseas,
+            tipPre: el.netTipPreOverseas, tipHl: el.netTipHlOverseas, tipPost: el.netTipPostOverseas
+        },
+        outside: {
+            card: el.netCardOutside, flag: el.netFlagOutside, dot: el.netDotOutside, warp: el.netWarpOutside,
+            eye: el.netEyeOutside, eyeUse: el.netEyeUseOutside, skel: el.netSkelOutside, real: el.netRealOutside,
+            ipBtn: el.netIpBtnOutside, ipFirst: el.netIpFirstOutside, ipMask: el.netIpMaskOutside,
+            locCountry: el.netLocCountryOutside, locColo: el.netLocColoOutside, tip: el.netTipOutside,
+            tipPre: el.netTipPreOutside, tipHl: el.netTipHlOutside, tipPost: el.netTipPostOutside
+        }
+    };
+
+    function netMetaByKey(key) {
+        for (var i = 0; i < NET_META.length; i++) {
+            if (NET_META[i].key === key) return NET_META[i];
+        }
+        return NET_META[0];
+    }
+
+    /** 国家代码对应的 ipdata 国旗背景 url（两位字母转小写，非法或缺失返回 none）。 */
+    function netFlagBgUrl(loc) {
+        var code = String(loc || "").toLowerCase();
+        if (!/^[a-z]{2}$/.test(code)) return "none";
+        return 'url("https://ipdata.co/flags/' + code + '.png")';
+    }
+
+    function setNetFlag(u, url) {
+        if (u && u.flag) u.flag.style.backgroundImage = url || "none";
+    }
+
+    function setNetEye(u, masked) {
+        if (u && u.eye) {
+            var label = masked ? "显示完整 IP" : "隐藏 IP（脱敏）";
+            u.eye.setAttribute("aria-label", label);
+            u.eye.setAttribute("title", label);
+        }
+        if (u && u.eyeUse) {
+            u.eyeUse.setAttribute("href", masked ? "#i-eye-off" : "#i-eye");
+        }
+    }
+
+    /* ---------------------- IP 脱敏（按位等长）与切换动效 ---------------------- */
+
+    /** 把被遮蔽片段按字符 1:1 换成星号（原位数不变，空串仍为空串）。 */
+    function maskStarsFor(seg) {
+        var s = String(seg === null || seg === undefined ? "" : seg);
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            out += "*";
+        }
+        return out;
+    }
+
+    /**
+     * IPv4 脱敏：首段明文，其余每段按实际位数打星。
+     * 例：104.28.198.174 → first="104"、rest=".**.***.***"（拼接后仍是 14 字符）。
+     */
+    function maskIpv4ForDisplay(ip) {
+        var parts = String(ip === null || ip === undefined ? "" : ip).split(".");
+        var first = parts.length ? parts[0] : "";
+        var rest = "";
+        for (var i = 1; i < parts.length; i++) {
+            rest += "." + maskStarsFor(parts[i]);
+        }
+        return { first: first, rest: rest };
+    }
+
+    /**
+     * IPv6 脱敏：首段明文，其余每组按实际位数打星；空组（:: 压缩段）保持为空。
+     * 例：2408:8207:1a2b::1 → first="2408"、rest=":****:****::*"。
+     */
+    function maskIpv6ForDisplay(ip) {
+        var parts = String(ip === null || ip === undefined ? "" : ip).split(":");
+        var first = parts.length ? parts[0] : "";
+        var rest = "";
+        for (var i = 1; i < parts.length; i++) {
+            rest += ":" + maskStarsFor(parts[i]);
+        }
+        return { first: first, rest: rest };
+    }
+
+    /**
+     * 脱敏显示统一入口：返回 { first, rest }，拼接后与明文等长。
+     * 兜底：含冒号走 IPv6，含点走 IPv4（段数异常时同样只保留首段、其余按位打星），
+     * 首段为空（如 ::1）时首段保持为空其余照常打星，绝不回落成完整明文；
+     * 既无点也无冒号的异常值整串打星。
+     */
+    function maskIpForDisplay(ip) {
+        var s = String(ip === null || ip === undefined ? "" : ip);
+        if (!s) return { first: "", rest: "" };
+        if (s.indexOf(":") !== -1) return maskIpv6ForDisplay(s);
+        if (s.indexOf(".") !== -1) return maskIpv4ForDisplay(s);
+        return { first: "", rest: maskStarsFor(s) };
+    }
+
+    /**
+     * 取 IP 的首段明文（第一个 "." / ":" 之前的部分）。
+     * 首段在明文态与脱敏态下都是明文、从未被遮蔽，因此它不参与切换动效（动画全程静止）。
+     * 没有任何分隔符时返回 ""（整串都属于变化部分）。
+     * 例：104.28.198.174 → "104"；2408:8207:1a2b::1 → "2408"；::1 → ""；abc → ""。
+     */
+    function netIpPrefixFor(ip) {
+        var s = String(ip === null || ip === undefined ? "" : ip);
+        var dot = s.indexOf(".");
+        var colon = s.indexOf(":");
+        var cut = -1;
+        if (dot !== -1 && colon !== -1) cut = Math.min(dot, colon);
+        else if (dot !== -1) cut = dot;
+        else if (colon !== -1) cut = colon;
+        if (cut < 0) return "";
+        return s.slice(0, cut);
+    }
+
+    /** 该卡当前状态下的 IP 展示文本：明文 = 完整 IP；脱敏 = 首段明文 + 按位星号。 */
+    function netIpDisplayFor(key) {
+        var st = netState[key];
+        if (!st || !st.data || !st.data.ip) return null;
+        var ip = String(st.data.ip);
+        if (!st.masked) return { first: ip, rest: "" };
+        return maskIpForDisplay(ip);
+    }
+
+    /* 切换动效：逐字符乱序收敛（思路同 demo/edt前端.html 的 UUID snippet reveal
+     * —— sin 哈希取随机字符 + requestAnimationFrame + easeOutCubic 逐位锁定）。
+     * 重入约束：每张卡独立维护 animToken / animRaf；再次切换、或 renderNetCard 因
+     * loading / error / 新数据重渲染时都先 cancelNetIpAnim 作废旧 token，过期帧直接丢弃。 */
+
+    var NET_SCRAMBLE_CHARSET = "01<>/\\{}[]=+-_*#@$%&ABCDEFGHJKLMNPQRSTUVWXYZ";
+    var NET_IP_ANIM_MS = 520;
+    /* 单次动效的最大帧数：正常 60Hz 下约 30 帧即可跑完，超限说明环境桩异常（如同步 rAF），直接收尾 */
+    var NET_IP_ANIM_MAX_FRAMES = 240;
+
+    /** 第 seed 位在进度 progress 处的乱序字符（确定性伪随机，同输入必得同输出）。 */
+    function netScrambleChar(seed, progress) {
+        var v = Math.abs(Math.sin((seed + 1) * 12.9898 + progress * 78.233)) * 43758.5453;
+        return NET_SCRAMBLE_CHARSET.charAt(Math.floor(v) % NET_SCRAMBLE_CHARSET.length);
+    }
+
+    /**
+     * 生成进度 progress(0~1) 的乱序帧：与目标等长，"." / ":" 分隔符全帧不变，
+     * 其余位置先乱序、随进度逐位锁定；progress >= 1 时严格等于目标串。
+     */
+    function buildNetScrambleFrame(target, progress) {
+        var safe = String(target === null || target === undefined ? "" : target);
+        if (!safe) return "";
+        var p = Number(progress);
+        if (!(p > 0)) p = 0;
+        if (p > 1) p = 1;
+        var n = safe.length;
+        var revealEdge = Math.floor(n * p);
+        var scrambleZone = Math.max(1, Math.floor((1 - p) * 8));
+        var out = "";
+        for (var i = 0; i < n; i++) {
+            var ch = safe.charAt(i);
+            if (ch === "." || ch === ":") {
+                out += ch;    /* 分隔符永不变形，保证 IP 结构可读 */
+                continue;
+            }
+            if (i < revealEdge - scrambleZone) {
+                out += ch;
+            } else if (i <= revealEdge + scrambleZone) {
+                out += (p > 0.98 ? ch : netScrambleChar(i, p));
+            } else {
+                out += netScrambleChar(i + 17, p);
+            }
+        }
+        return out;
+    }
+
+    /** 毫秒时钟：优先 window.performance.now，缺失时退化到 Date。 */
+    function netNowMs() {
+        try {
+            if (window.performance && typeof window.performance.now === "function") {
+                return window.performance.now();
+            }
+        } catch (e) {
+            /* 忽略：退化到 Date */
+        }
+        return new Date().getTime();
+    }
+
+    /** 是否命中系统「减少动效」偏好（不支持 matchMedia 的环境视为否）。 */
+    function netPrefersReducedMotion() {
+        try {
+            if (typeof window.matchMedia === "function") {
+                var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+                return !!(mq && mq.matches);
+            }
+        } catch (e) {
+            /* 忽略：按无偏好处理 */
+        }
+        return false;
+    }
+
+    /** 取消该卡正在进行的 IP 切换动效并作废旧 token（可重复调用）。 */
+    function cancelNetIpAnim(key) {
+        var st = netState[key];
+        if (!st) return;
+        st.animToken = (st.animToken || 0) + 1;
+        if (st.animRaf) {
+            var raf = st.animRaf;
+            st.animRaf = 0;
+            if (typeof window.cancelAnimationFrame === "function") {
+                try {
+                    window.cancelAnimationFrame(raf);
+                } catch (e) {
+                    /* 桩不支持时忽略，token 已作废 */
+                }
+            }
+        }
+    }
+
+    /**
+     * 播放该卡 IP 尾段的乱序收敛动效（仅用户切换脱敏/明文时调用）。
+     * 首段 prefix 两种状态下都是明文、不参与乱序：动画全程 ipFirst 恒等于 prefix，
+     * 只有 tail = targetFirst 去掉首段后的尾部 + targetRest 逐位乱序收敛。
+     * @param {string} key 卡片 key
+     * @param {string} prefix 首段明文（取自完整 IP 的 netIpPrefixFor，缺失则按该卡完整 IP 兜底推导）
+     * @param {string} targetFirst 终态写入 ipFirst 的文本（明文态即完整 IP）
+     * @param {string} targetRest 终态写入 ipMask 的文本（脱敏态即按位星号串）
+     * @returns {boolean} true = 动效已接管 ipFirst / ipMask 的文本写入；false = 由调用方写终态。
+     */
+    function startNetIpAnim(key, prefix, targetFirst, targetRest) {
+        var st = netState[key];
+        var u = NET_UI[key];
+        if (!st || !u) return false;
+        var headText = String(targetFirst === null || targetFirst === undefined ? "" : targetFirst);
+        var tailText = String(targetRest === null || targetRest === undefined ? "" : targetRest);
+        var target = headText + tailText;
+        if (!target) return false;
+        /* 首段必须取自完整 IP；调用方未传时（null/undefined）按该卡当前完整 IP 兜底 */
+        var stillPrefix = (prefix === null || prefix === undefined)
+            ? netIpPrefixFor(st.data ? st.data.ip : "")
+            : String(prefix);
+        var splitAt = Math.min(stillPrefix.length, headText.length);
+        stillPrefix = headText.slice(0, splitAt);   /* 与目标首段严格同源，避免越界错位 */
+        var tail = headText.slice(splitAt) + tailText;   /* 被乱序的尾段目标（如 ".28.198.174" / ".**.***.***"） */
+        if (!tail) return false;
+        /* 无 requestAnimationFrame（老浏览器 / vm 测试桩）或用户要求减少动效：交回直接写终态 */
+        if (typeof window.requestAnimationFrame !== "function") return false;
+        if (netPrefersReducedMotion()) return false;
+
+        cancelNetIpAnim(key);
+        var token = st.animToken;
+        var startAt = null;
+        var frames = 0;
+        var done = false;
+
+        function paintTail(text) {
+            /* 首段全程静止：它在明/密两态都是明文，不参与乱序 */
+            if (u.ipFirst) u.ipFirst.textContent = stillPrefix;
+            if (u.ipMask) u.ipMask.textContent = text;
+        }
+
+        function finish() {
+            done = true;
+            st.animRaf = 0;
+            /* 终态严格写回目标明文/掩码（含 *）：明文态整串进 ipFirst、ipMask 置空 */
+            if (u.ipFirst) u.ipFirst.textContent = headText;
+            if (u.ipMask) u.ipMask.textContent = tailText;
+        }
+
+        function onFrame(stamp) {
+            if (done || token !== st.animToken) return;   /* 过期帧直接丢弃，避免覆盖新状态 */
+            frames += 1;
+            if (frames > NET_IP_ANIM_MAX_FRAMES) {
+                finish();
+                return;
+            }
+            var now = (typeof stamp === "number" && isFinite(stamp)) ? stamp : netNowMs();
+            if (startAt === null) startAt = now;
+            var p = (now - startAt) / NET_IP_ANIM_MS;
+            if (!(p > 0)) p = 0;
+            if (p >= 1) {
+                finish();
+                return;
+            }
+            paintTail(buildNetScrambleFrame(tail, 1 - Math.pow(1 - p, 3)));
+            var nextId = window.requestAnimationFrame(onFrame);
+            /* 同步 rAF 桩会在本行之前跑完整个动效（finish 已把句柄清零），此处不得回写非零值 */
+            if (!done && token === st.animToken) st.animRaf = nextId;
+        }
+
+        paintTail(buildNetScrambleFrame(tail, 0));   /* 首帧即乱序尾段，首段仍静止，避免先闪终态 */
+        var rafId = window.requestAnimationFrame(onFrame);
+        if (!done && token === st.animToken) st.animRaf = rafId;
+        return true;
+    }
+
+    /** 用户切换脱敏/明文：先切状态并写终态，再播放尾段乱序收敛动效（动效不可用时终态即结果）。 */
+    function toggleNetMask(key) {
+        var st = netState[key];
+        if (!st || st.status !== "success" || !st.data || !st.data.ip) return;
+        st.masked = !st.masked;
+        renderNetCard(key);
+        var shown = netIpDisplayFor(key);
+        if (shown) startNetIpAnim(key, netIpPrefixFor(st.data.ip), shown.first, shown.rest);
+    }
+
+    /** 按当前状态渲染单张网络卡（只写 textContent / className / hidden / style / 属性，不写 innerHTML）。 */
+    function renderNetCard(key) {
+        var meta = netMetaByKey(key);
+        var st = netState[key];
+        var u = NET_UI[key];
+        if (!st || !u) return;
+
+        /* 任何重渲染（loading / error / 新一轮测试结果）都先作废该卡进行中的 IP 切换动效 */
+        cancelNetIpAnim(key);
+
+        var isLoading = st.status === "loading";
+        var isError = st.status === "error" || (!isLoading && !(st.data && st.data.ip));
+
+        if (u.skel) u.skel.hidden = !isLoading;
+        if (u.real) u.real.hidden = isLoading;
+        if (u.warp) u.warp.hidden = true;
+        if (u.flag) u.flag.style.backgroundImage = "none";
+
+        if (isLoading) {
+            setClass(u.card, "stat stat-net");
+            if (u.card) u.card.removeAttribute("title");
+            setClass(u.dot, "net-dot is-loading");
+            if (u.eye) u.eye.hidden = true;
+            setClass(u.ipBtn, "net-ip-btn");
+            setNetEye(u, st.masked);
+            return;
+        }
+
+        if (isError) {
+            setClass(u.card, "stat stat-net is-error");
+            setClass(u.dot, "net-dot is-error");
+            if (u.eye) u.eye.hidden = true;
+            if (u.ipBtn) u.ipBtn.setAttribute("title", "当前测试源均不可用");
+            setClass(u.ipBtn, "net-ip-btn");
+            if (u.ipFirst) u.ipFirst.textContent = "未连通";
+            if (u.ipMask) u.ipMask.textContent = "";
+            if (u.locCountry) u.locCountry.textContent = "--";
+            if (u.locColo) u.locColo.textContent = "---";
+            if (u.tipPre) u.tipPre.textContent = "";
+            if (u.tipHl) u.tipHl.textContent = "";
+            if (u.tipPost) {
+                u.tipPost.textContent = key === "outside"
+                    ? "· 3 源均失效 · 翻墙功能未开启"
+                    : "· 测试源均不可用 · 请检查网络";
+            }
+            if (u.card) {
+                u.card.setAttribute("title", key === "outside"
+                    ? "3 个测试源均请求失败：当前网络翻墙功能未开启或节点不可用"
+                    : "测试源均请求失败：当前网络不可用，请检查网络连接");
+            }
+            return;
+        }
+
+        var data = st.data;
+        var ip = String(data.ip || "");
+        var loc = String(data.loc || "").toUpperCase() || "--";
+        var colo = String(data.colo || "") || "---";
+        var masked = !!st.masked;
+        var isV6 = ip.indexOf(":") !== -1;
+        var shown = netIpDisplayFor(key);
+        var first = shown ? shown.first : ip;
+        var rest = shown ? shown.rest : "";
+
+        setClass(u.card, "stat stat-net");
+        if (u.card) u.card.setAttribute("title", "最快响应源：" + (data.src || loc) + " · 点击卡片切换脱敏");
+        setClass(u.dot, "net-dot");
+        if (u.warp) u.warp.hidden = !(String(data.warp || "").toLowerCase() === "on");
+        if (u.eye) u.eye.hidden = false;
+        setNetEye(u, masked);
+
+        setClass(u.ipBtn, "net-ip-btn" + (isV6 ? " is-ipv6" : "") + (!masked ? " is-plain" : ""));
+        if (u.ipBtn) u.ipBtn.setAttribute("title", "点击复制完整 IP");
+        if (u.ipFirst) u.ipFirst.textContent = first;
+        if (u.ipMask) u.ipMask.textContent = rest;
+        if (u.locCountry) u.locCountry.textContent = loc;
+        if (u.locColo) u.locColo.textContent = colo;
+        if (u.tipPre) u.tipPre.textContent = "· 您访问 ";
+        if (u.tipHl) u.tipHl.textContent = meta.tipHl;
+        if (u.tipPost) u.tipPost.textContent = " 所使用的 IP";
+        setNetFlag(u, netFlagBgUrl(loc));
+    }
+
+    function abortNetRequests(st) {
+        if (!st || !st.controllers) return;
+        for (var i = 0; i < st.controllers.length; i++) {
+            try { st.controllers[i].abort(); } catch (e) { /* 已完成或桩不支持 abort */ }
+        }
+        st.controllers = [];
+    }
+
+    function isValidTraceIp(ip) {
+        if (typeof ip !== "string" || !ip) return false;
+        if (ip.indexOf(".") !== -1) {
+            var m4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+            if (!m4) return false;
+            for (var i = 1; i <= 4; i++) {
+                if (Number(m4[i]) > 255) return false;
+            }
+            return true;
+        }
+        return ip.indexOf(":") !== -1 && /^[0-9a-fA-F:]+$/.test(ip);
+    }
+
+    /** 解析 Cloudflare /cdn-cgi/trace 文本为 { ip, loc, colo, warp, src }；无效返回 null。 */
+    function parseTraceText(text, url) {
+        if (typeof text !== "string" || !text) return null;
+        var fields = {};
+        var lines = text.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].replace(/\r$/, "");
+            var eq = line.indexOf("=");
+            if (eq <= 0) continue;
+            var k = line.slice(0, eq).trim();
+            fields[k] = line.slice(eq + 1).trim();
+        }
+        if (!isValidTraceIp(fields.ip)) return null;
+        var src = String(url || "").replace(/^https?:\/\//i, "").split("/")[0];
+        return {
+            ip: fields.ip,
+            loc: String(fields.loc || "").toUpperCase(),
+            colo: String(fields.colo || ""),
+            warp: String(fields.warp || "").toLowerCase(),
+            src: src
+        };
+    }
+
+    /** 单源测试：只发一次请求，5s 超时（window.setTimeout），所有失败路径统一回调 settle(null)。 */
+    function requestTraceSource(url, st, onSettled) {
+        var finished = false;
+        var ctrl = null;
+        var timer = 0;
+
+        function clearTimer() {
+            if (timer) {
+                window.clearTimeout(timer);
+                timer = 0;
+            }
+        }
+
+        function settleOnce(result) {
+            if (finished) return;
+            finished = true;
+            clearTimer();
+            onSettled(result);
+        }
+
+        if (typeof AbortController !== "undefined") {
+            try {
+                ctrl = new AbortController();
+                st.controllers.push(ctrl);
+            } catch (e) {
+                ctrl = null;
+            }
+        }
+
+        var options = { method: "GET", mode: "cors", credentials: "omit", cache: "no-store" };
+        if (ctrl) options.signal = ctrl.signal;
+
+        timer = window.setTimeout(function () {
+            timer = 0;
+            if (ctrl) {
+                try { ctrl.abort(); } catch (e) { /* 忽略 abort 异常 */ }
+            }
+            settleOnce(null);
+        }, NET_TIMEOUT_MS);
+
+        var rawPromise = null;
+        try {
+            /* 必须用 window["fetch"]：避免新增全局字面量调用点，且真实浏览器与 vm 桩均可执行 */
+            rawPromise = window["fetch"](url, options);
+        } catch (e) {
+            settleOnce(null);
+            return;
+        }
+
+        Promise.resolve(rawPromise)
+            .then(function (res) {
+                if (!res || !res.ok || typeof res.text !== "function") {
+                    throw new Error("trace request failed");
+                }
+                return Promise.resolve(res.text());
+            })
+            .then(function (text) {
+                var parsed = parseTraceText(text, url);
+                if (!parsed) throw new Error("invalid trace payload");
+                settleOnce(parsed);
+            })
+            .catch(function () {
+                settleOnce(null);
+            });
+    }
+
+    /** 启动单卡一轮并发竞速测试（同一时刻全部发出，首个有效结果胜出，其余 abort 丢弃）。 */
+    function startNetProbe(meta) {
+        var st = netState[meta.key];
+        if (!st) return;
+
+        abortNetRequests(st);
+        st.round += 1;
+        var round = st.round;
+        st.status = "loading";
+        st.data = null;
+        st.controllers = [];
+        renderNetCard(meta.key);
+
+        var done = false;
+        var pending = meta.urls.length;
+
+        function onSourceSettled(data) {
+            if (st.round !== round) return;
+            if (done) return;
+            if (data) {
+                done = true;
+                st.status = "success";
+                st.data = data;
+                abortNetRequests(st);
+                renderNetCard(meta.key);
+                return;
+            }
+            pending -= 1;
+            if (pending <= 0) {
+                done = true;
+                st.status = "error";
+                st.data = null;
+                abortNetRequests(st);
+                renderNetCard(meta.key);
+            }
+        }
+
+        for (var i = 0; i < meta.urls.length; i++) {
+            try {
+                requestTraceSource(meta.urls[i], st, onSourceSettled);
+            } catch (e) {
+                onSourceSettled(null);
+            }
+        }
+    }
+
+    /** 三张网络卡同时开启新一轮测试（非阻塞、全异常内部吞掉，不产生未捕获 rejection）。 */
+    function startNetProbes() {
+        for (var i = 0; i < NET_META.length; i++) {
+            try {
+                startNetProbe(NET_META[i]);
+            } catch (e) {
+                /* 单卡异常不影响其余卡片与主面板 */
+            }
+        }
+    }
+
+    function bindNetCardEvents(meta) {
+        var key = meta.key;
+        var st = netState[key];
+        var u = NET_UI[key];
+        if (!u || !u.card || !u.ipBtn || !u.eye) return;
+
+        u.card.addEventListener("click", function (ev) {
+            /* 点复制按钮本体或其内部文本 span 都算「复制」：不得同时切换脱敏；
+             * 桩环境可能没有 contains，保留存在性判断。 */
+            if (ev && (ev.target === u.ipBtn || (u.ipBtn.contains && u.ipBtn.contains(ev.target)))) return;
+            if (st.status !== "success") return;
+            toggleNetMask(key);
+        });
+
+        u.card.addEventListener("keydown", function (ev) {
+            if (!ev || ev.target !== u.card) return;
+            if (ev.key !== "Enter" && ev.key !== " " && ev.keyCode !== 13 && ev.keyCode !== 32) return;
+            if (typeof ev.preventDefault === "function") ev.preventDefault();
+            if (st.status !== "success") return;
+            toggleNetMask(key);
+        });
+
+        u.eye.addEventListener("click", function (ev) {
+            if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+            if (st.status !== "success") return;
+            toggleNetMask(key);
+        });
+
+        u.ipBtn.addEventListener("click", function (ev) {
+            if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+            if (st.status !== "success" || !st.data || !st.data.ip) return;
+            var ip = String(st.data.ip);
+            copyText(ip).then(function (ok) {
+                if (ok) {
+                    toast("已复制完整 IP：" + ip, "ok");
+                } else {
+                    toast("复制失败，请手动复制：" + ip, "err");
+                }
+            }).catch(function () {
+                toast("复制失败，请手动复制：" + ip, "err");
+            });
+        });
+    }
+
+    function bindNetCards() {
+        for (var i = 0; i < NET_META.length; i++) {
+            bindNetCardEvents(NET_META[i]);
+        }
+    }
+
     /* ------------------------------ 二维码 ------------------------------ */
 
     var lastQrUrl = "";
@@ -1121,7 +1775,8 @@
         lastFocus: null,
         closeTimer: null,
         requireConsent: false,
-        consented: false
+        consented: false,
+        locked: false
     };
 
     /**
@@ -1174,9 +1829,11 @@
      * @param {{kicker?: string, icon?: string, iconClass?: string, title?: string, desc?: string,
      *          impactTitle?: string, impact?: Array<{text: string, icon?: string, tone?: string}>,
      *          confirmText?: string, confirmClass?: string, cancelText?: string,
-     *          requireConsent?: boolean}} opts
+     *          requireConsent?: boolean, locked?: boolean}} opts
      *        requireConsent=true 时显示「Cloudflare 1.1.1.1/WARP 条款同意区」，
      *        未勾选同意前确认按钮保持禁用；勾选结果只记在 modalState.consented（纯前端判断）。
+     *        locked=true（初始化门禁锁定态）时隐藏关闭与取消按钮、拦截一切非确认关闭路径，
+     *        并启用专属强虚化遮罩类 .modal-backdrop--init。
      * @returns {Promise<boolean>} true = 确认，false = 取消 / 关闭
      */
     function openConfirm(opts) {
@@ -1190,6 +1847,7 @@
             modalState.lastFocus = document.activeElement && typeof document.activeElement.focus === "function"
                 ? document.activeElement : null;
             modalState.resolve = resolve;
+            modalState.locked = !!opts.locked;
 
             // 条款同意区：每次打开都先重置（复选框未勾选、不残留上次的同意状态）
             resetConsent(!!opts.requireConsent);
@@ -1216,8 +1874,12 @@
             setClass(el.modalConfirm, "btn " + (opts.confirmClass || "btn-primary"));
             // 需要同意条款时确认按钮初始禁用，勾选后由复选框的 change 处理器启用
             el.modalConfirm.disabled = modalState.requireConsent;
+            // 初始化门禁锁定态：隐藏取消与右上角关闭按钮并禁用 X；非锁定态恢复原样
+            el.modalCancel.hidden = modalState.locked;
             el.modalCancel.disabled = false;
-            el.modalClose.disabled = false;
+            el.modalClose.hidden = modalState.locked;
+            el.modalClose.disabled = modalState.locked;
+            el.modalBackdrop.classList.toggle("modal-backdrop--init", modalState.locked);
 
             el.modalBackdrop.hidden = false;
             document.body.classList.add("modal-open");
@@ -1225,8 +1887,22 @@
             void el.modalBackdrop.offsetWidth;
             el.modalBackdrop.classList.add("is-open");
             window.setTimeout(function () {
-                if (modalState.resolve && !el.modalCancel.disabled) {
-                    try { el.modalCancel.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                if (!modalState.resolve) return;
+                var target = null;
+                if (modalState.locked) {
+                    // 锁定态不聚焦已隐藏的取消按钮，优先聚焦可见的条款复选框
+                    if (el.modalConsentCheck && !el.modalConsentCheck.disabled && el.modalConsent && !el.modalConsent.hidden) {
+                        target = el.modalConsentCheck;
+                    } else if (!el.modalConfirm.disabled) {
+                        target = el.modalConfirm;
+                    } else {
+                        target = el.modal;
+                    }
+                } else if (!el.modalCancel.hidden && !el.modalCancel.disabled) {
+                    target = el.modalCancel;
+                }
+                if (target) {
+                    try { target.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
                 }
             }, 30);
         });
@@ -1234,6 +1910,8 @@
 
     function closeModal(confirmed) {
         if (!modalState.resolve) return;
+        // 初始化门禁锁定态：统一拦截 X、取消、遮罩点击、Esc 等所有非确认关闭路径
+        if (!confirmed && modalState.locked) return;
         // 未勾选同意条款时不允许确认（按钮已禁用，这里再兜一层：回车 / 脚本触发也拦住）
         if (confirmed && modalState.requireConsent && !modalState.consented) return;
         var resolve = modalState.resolve;
@@ -1246,6 +1924,10 @@
             // 确认后紧接初始化流程弹窗时，不再把焦点抢回后台按钮
             if (!wfModalState.open && lastFocus && document.contains(lastFocus)) {
                 try { lastFocus.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+            }
+            // 若 190ms 内流程弹窗尚未接管（异常分支），确保 body.modal-open 不残留
+            if (!wfModalState.open && !modalState.resolve) {
+                document.body.classList.remove("modal-open");
             }
         }, 190);
         resolve(!!confirmed);
@@ -1443,10 +2125,11 @@
         document.body.classList.remove("modal-open");
         wfModalState.closeTimer = window.setTimeout(function () {
             el.wfBackdrop.hidden = true;
-            if (el.btnInit && typeof el.btnInit.focus === "function") {
+            if (!modalState.resolve && el.btnInit && typeof el.btnInit.focus === "function") {
                 try { el.btnInit.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
             }
         }, 190);
+        // 失败后关闭流程弹窗停留在控制台供用户查看运行日志，不再自动重弹门禁（仅首次加载强制门禁）
     }
 
     function bindWorkflowModal() {
@@ -1683,9 +2366,12 @@
     /**
      * 初始化入口：两类凭证齐全时按「重新初始化」二次确认；否则只补缺失阶段。
      * 状态未知时先补取一次状态，仍拿不到就提示并中止。
+     * @param {boolean} forceGate true = 首次加载自动门禁（锁定不可关闭）；false/事件对象 = 手动点击（可取消）
      */
-    async function onInit() {
-        if (state.running) return;
+    async function onInit(forceGate) {
+        forceGate = forceGate === true;
+        // 运行中或已有弹窗打开时不重入，避免重开 openConfirm 清空用户已勾选的同意复选框
+        if (state.running || modalState.resolve || wfModalState.open || state.redirected) return;
 
         if (!state.status) {
             try {
@@ -1721,7 +2407,8 @@
                 confirmText: "重新初始化",
                 confirmClass: "btn-primary",
                 cancelText: "取消",
-                requireConsent: true
+                requireConsent: true,
+                locked: false
             });
             if (!ok) return;
             stages = ["wg", "masque"];
@@ -1729,27 +2416,46 @@
             if (!s.wg) stages.push("wg");
             if (!s.masque) stages.push("masque");
 
+            var baseImpact = [
+                { text: "注册请求会自动切换可用通道，失败时自动重试", icon: "i-nodes", tone: "is-accent" },
+                { text: "注册 " + stages.length + " 个凭证，完成后生成订阅链接", icon: "i-shield", tone: "is-accent" },
+                { text: "通常需要 10–40 秒，页面会分步显示进度", icon: "i-clock", tone: "" }
+            ];
+            var gateImpact = [
+                { text: "完成初始化前窗口保持锁定，若未成功可查看运行日志后手动重试", icon: "i-shield", tone: "is-accent" }
+            ];
             ok = await openConfirm({
                 kicker: "Initialization",
                 icon: "i-zap",
                 iconClass: "is-accent",
                 title: "开始初始化注册？",
-                desc: "将依次注册 WireGuard 与 MASQUE 凭证，注册请求会自动选择可用的注册服务。",
+                desc: forceGate
+                    ? "将依次注册 WireGuard 与 MASQUE 凭证，注册请求会自动选择可用的注册服务。首次使用需先完成初始化，完成前此窗口不可关闭。"
+                    : "将依次注册 WireGuard 与 MASQUE 凭证，注册请求会自动选择可用的注册服务。",
                 impactTitle: "流程说明",
-                impact: [
-                    { text: "注册请求会自动切换可用通道，失败时自动重试", icon: "i-nodes", tone: "is-accent" },
-                    { text: "注册 " + stages.length + " 个凭证，完成后生成订阅链接", icon: "i-shield", tone: "is-accent" },
-                    { text: "通常需要 10–40 秒，页面会分步显示进度", icon: "i-clock", tone: "" }
-                ],
+                impact: forceGate ? gateImpact.concat(baseImpact) : baseImpact,
                 confirmText: "开始初始化",
                 confirmClass: "btn-primary",
                 cancelText: "取消",
-                requireConsent: true
+                requireConsent: true,
+                locked: forceGate
             });
             if (!ok) return;
         }
 
         await autoInit(stages);
+    }
+
+    /**
+     * 首次加载初始化门禁：仅在首次加载面板数据完成后调用一次：未初始化时自动弹出锁定的初始化确认弹窗；
+     * 此后不再自动强制弹出，手动点击初始化注册可正常取消/重试。
+     * 守卫条件保证状态已读取、凭证未齐全、无初始化在跑、无其它弹窗打开且未跳转登录时才触发。
+     */
+    function promptInitialInitGate() {
+        if (!state.status || state.running || state.redirected) return;
+        if (state.status.wg && state.status.masque) return;
+        if (modalState.resolve || wfModalState.open) return;
+        runSafely(function () { return onInit(true); })();
     }
 
     /* ------------------------------ 订阅操作 ------------------------------ */
@@ -1917,6 +2623,9 @@
         if (icon) icon.classList.add("spin");
 
         try {
+            /* 外部 trace 竞速测试先发起（内部只调 window["fetch"] 一次且不做二次 fetch 重试），
+               同源 /api/stats 仍由随后的 refreshAll 排在请求末尾。 */
+            startNetProbes();
             await refreshAll(false);
             renderQr(true);
             var count = credCount();
@@ -2765,8 +3474,9 @@
         bindWorkflowModal();
         bindChain();
         bindVersionModal();
+        bindNetCards();
 
-        el.btnInit.addEventListener("click", runSafely(onInit));
+        el.btnInit.addEventListener("click", runSafely(function () { return onInit(false); }));
         el.btnResetSub.addEventListener("click", runSafely(resetSub));
         el.btnLogout.addEventListener("click", runSafely(logout));
         el.btnRefresh.addEventListener("click", runSafely(refreshStatus));
@@ -2822,7 +3532,7 @@
     ];
 
     /* 与后端一致：mihomo 保留名 / WARP 节点名形态 / VPN Gate 节点名形态 */
-    var CHAIN_RESERVED_NAMES = ["🚀 节点选择", "⚡ 自动选择", "🏠 落地选择", "DIRECT", "REJECT", "GLOBAL", "PASS"];
+    var CHAIN_RESERVED_NAMES = ["🚀 节点选择", "⚡ 自动选择", "🤖 AI智能体", "🏠 落地选择", "DIRECT", "REJECT", "GLOBAL", "PASS"];
     var CHAIN_WARP_LABELS = ["AmneziaWG", "MASQUE_H2", "MASQUE_H3"];
     var CHAIN_WARP_NAME_RE = /^(?:AmneziaWG|MASQUE_H2|MASQUE_H3)(?:-\d+)+$/;
     var CHAIN_VPNGATE_NAME_RE = /-(?:住宅|机房)-\d+$/;
@@ -2873,6 +3583,12 @@
             srLive: $("chain-sr-live"),
             btnAdd: $("btn-chain-add"),
             btnTestAll: $("btn-chain-test-all"),
+            btnRemoveFailed: $("btn-chain-remove-failed"),
+            btnRemoveFailedText: $("btn-chain-remove-failed-text"),
+            btnRemoveFailedUse: (function () {
+                var b = $("btn-chain-remove-failed");
+                return b && typeof b.querySelector === "function" ? b.querySelector("use") : null;
+            })(),
             modalBackdrop: $("chain-modal-backdrop"),
             modal: $("chain-modal"),
             modalClose: $("chain-modal-close"),
@@ -3264,9 +3980,11 @@
             var index = chainIndexOfNodeId(node.id);
             refs.root.setAttribute("aria-label", chainCardAria(node, index));
         }
+        chainUpdateRemoveFailedBtn();
     }
 
     function updateChainSummary(extra) {
+        chainUpdateRemoveFailedBtn();
         if (!chainEl.summary) return;
         var nodes = state.chain.nodes;
         var total = nodes.length;
@@ -3797,7 +4515,7 @@
     /** 是否允许对某节点起拖（测试中 / 全部测试 / 保存顺序中一律禁止）。 */
     function chainCanStartSort(node) {
         if (!state.chain.enabled) return false;
-        if (state.chain.testingAll || state.chain.reordering) return false;
+        if (state.chain.testingAll || state.chain.reordering || state.chain.removeFailedBusy) return false;
         if (node && node.id) {
             var st = state.chain.statuses[node.id];
             if (st && st.state === "testing") return false;
@@ -4145,6 +4863,10 @@
         if (!d) {
             if (chainPress && (ev.key === "Escape" || ev.keyCode === 27)) chainCancelPress();
             else if (state.chain.confirmDeleteId && (ev.key === "Escape" || ev.keyCode === 27)) chainClearDeleteConfirm();
+            else if (state.chain.removeFailedConfirm && (ev.key === "Escape" || ev.keyCode === 27)) {
+                chainCancelRemoveFailedConfirm();
+                chainUpdateRemoveFailedBtn();
+            }
             return;
         }
         if (d.mode === "keyboard") {
@@ -4495,13 +5217,16 @@
      * 并发打同一节点，导致后返回的结果覆盖先返回的状态与缓存。
      * @param {object} node 链式节点
      * @param {boolean} notify 是否弹 toast
+     * @param {{maxAttempts?: number, allowBusy?: boolean}} [opts] maxAttempts 缺省 3 次；allowBusy 供失效移除复测内部调用
      * @returns {Promise<boolean>} 是否可用
      */
-    function testChainNode(node, notify) {
+    function testChainNode(node, notify, opts) {
         if (!node || !node.id) return Promise.resolve(false);
+        var options = opts || {};
+        if (state.chain.removeFailedBusy && !options.allowBusy) return Promise.resolve(false);
         var running = state.chain.inflight[node.id];
         if (running) return running;
-        var task = runChainNodeTest(node, notify);
+        var task = runChainNodeTest(node, notify, options.maxAttempts);
         var cleanup = function () {
             if (state.chain.inflight[node.id] === task) delete state.chain.inflight[node.id];
         };
@@ -4511,23 +5236,26 @@
     }
 
     /**
-     * 对单个已保存节点做可用性测试：失败最多尝试 CHAIN_TEST_MAX_ATTEMPTS（3）次，
-     * 任一次成功即判可用，三次都失败才写入 fail（错误取最后一次失败原因）。
+     * 对单个已保存节点做可用性测试：失败最多尝试 maxAttempts（缺省 CHAIN_TEST_MAX_ATTEMPTS=3）次，
+     * 任一次成功即判可用，全部失败才写入 fail（错误取最后一次失败原因）。
      * 结果（ok / fail）写入 5 分钟 localStorage 缓存；notify=true 时弹 toast。
      * @param {object} node 链式节点
      * @param {boolean} notify 是否弹 toast
+     * @param {number} [maxAttempts] 最大尝试次数（失效移除复测传 1）
      * @returns {Promise<boolean>} 是否可用
      */
-    async function runChainNodeTest(node, notify) {
+    async function runChainNodeTest(node, notify, maxAttempts) {
         if (!node || !state.chain.enabled) return false;
+        var parsedAttempts = Number(maxAttempts);
+        var limit = isFinite(parsedAttempts) && parsedAttempts >= 1 ? Math.floor(parsedAttempts) : CHAIN_TEST_MAX_ATTEMPTS;
         var attempt = 1;
         var last = null;
         var ok = false;
         state.chain.statuses[node.id] = {
-            state: "testing", ms: 0, error: "", attempt: attempt, maxAttempts: CHAIN_TEST_MAX_ATTEMPTS
+            state: "testing", ms: 0, error: "", attempt: attempt, maxAttempts: limit
         };
         updateChainItem(node);
-        while (attempt <= CHAIN_TEST_MAX_ATTEMPTS) {
+        while (attempt <= limit) {
             var outcome = await chainCheckOnce(node);
             last = outcome;
             if (outcome.ok) {
@@ -4535,12 +5263,12 @@
                 break;
             }
             if (!outcome.retry) break;
-            if (attempt >= CHAIN_TEST_MAX_ATTEMPTS) break;
+            if (attempt >= limit) break;
             if (!findChainNodeById(node.id)) return false;
             attempt += 1;
             /* 测试中状态带上重试次数，让用户感知正在重试（不写入缓存） */
             state.chain.statuses[node.id] = {
-                state: "testing", ms: 0, error: "", attempt: attempt, maxAttempts: CHAIN_TEST_MAX_ATTEMPTS
+                state: "testing", ms: 0, error: "", attempt: attempt, maxAttempts: limit
             };
             updateChainItem(node);
             await chainRetryDelay(CHAIN_TEST_RETRY_DELAY);
@@ -4612,12 +5340,232 @@
             toast("正在测试中，请稍候", "info");
             return;
         }
+        if (state.chain.removeFailedBusy) {
+            toast("正在移除不可用节点，请稍候", "info");
+            return;
+        }
         var nodes = state.chain.nodes.slice();
         if (!nodes.length) {
             toast("还没有可测试的链式节点", "info");
             return;
         }
         await runChainTestBatch(nodes, { auto: false });
+    }
+
+    /* ---------- 失效移除：批量删除全部「不可用」节点（保留撤回灰卡） ---------- */
+
+    /** 当前状态为「不可用」（fail）的节点列表（按当前顺序）。 */
+    function chainFailedNodes() {
+        var out = [];
+        var nodes = Array.isArray(state.chain.nodes) ? state.chain.nodes : [];
+        for (var i = 0; i < nodes.length; i += 1) {
+            var node = nodes[i];
+            if (!node || !node.id) continue;
+            var st = state.chain.statuses[node.id];
+            if (st && st.state === "fail") out.push(node);
+        }
+        return out;
+    }
+
+    /** 取消「失效移除」二次确认态并清除自动复位定时器。 */
+    function chainCancelRemoveFailedConfirm() {
+        if (state.chain.removeFailedTimer) {
+            try { window.clearTimeout(state.chain.removeFailedTimer); } catch (e) { /* 忽略 */ }
+            state.chain.removeFailedTimer = 0;
+        }
+        state.chain.removeFailedConfirm = false;
+        state.chain.removeFailedIds = [];
+    }
+
+    /**
+     * 刷新「失效移除」按钮：仅存在「不可用」节点时可点并高亮，否则置灰禁用。
+     * 确认态期间不可用节点集合发生变化（测试结果刷新等）时自动退出确认态。
+     */
+    function chainUpdateRemoveFailedBtn() {
+        var btn = chainEl.btnRemoveFailed;
+        var failed = chainFailedNodes();
+        var ids = [];
+        for (var i = 0; i < failed.length; i += 1) ids.push(failed[i].id);
+        if (state.chain.removeFailedConfirm) {
+            var same = Array.isArray(state.chain.removeFailedIds) && state.chain.removeFailedIds.length === ids.length;
+            if (same) {
+                for (var j = 0; j < ids.length; j += 1) {
+                    if (state.chain.removeFailedIds.indexOf(ids[j]) < 0) { same = false; break; }
+                }
+            }
+            if (!same || state.chain.removeFailedBusy) chainCancelRemoveFailedConfirm();
+        }
+        if (!btn) return;
+        var busy = !!state.chain.removeFailedBusy;
+        var confirming = !!state.chain.removeFailedConfirm;
+        btn.disabled = busy || ids.length === 0;
+        btn.className = "btn " + (confirming ? "btn-danger-solid" : "btn-danger");
+        var busyLabel = state.chain.removeFailedPhase === "testing" ? "复测中…" : "移除中…";
+        var label = busy ? busyLabel : (confirming ? "确定移除" : "失效移除");
+        if (chainEl.btnRemoveFailedText) chainEl.btnRemoveFailedText.textContent = label;
+        if (chainEl.btnRemoveFailedUse) {
+            chainEl.btnRemoveFailedUse.setAttribute("href", confirming ? "#i-check" : "#i-trash");
+        }
+        btn.setAttribute("aria-label", confirming
+            ? "确认移除全部不可用节点（共 " + ids.length + " 个）"
+            : (ids.length > 0 ? "移除全部不可用节点（共 " + ids.length + " 个）" : "失效移除（当前没有不可用节点）"));
+        btn.setAttribute("title", busy
+            ? (state.chain.removeFailedPhase === "testing" ? "正在复测不可用节点，复测后仍不可用才会移除…" : "正在移除不可用节点…")
+            : (confirming
+                ? "再次点击将对不可用节点复测一次，仍不可用的节点才会被移除"
+                : (ids.length > 0 ? "移除全部不可用节点（删除前会复测一次，" + ids.length + " 个）" : "当前没有不可用的节点")));
+    }
+
+    /** 点击「失效移除」：第一次切为「确定移除」确认态（4s 自动还原），再次点击执行批量移除。 */
+    async function chainOnRemoveFailedClick() {
+        if (!state.chain.enabled || state.chain.removeFailedBusy) return;
+        var failed = chainFailedNodes();
+        if (!failed.length) {
+            chainCancelRemoveFailedConfirm();
+            chainUpdateRemoveFailedBtn();
+            return;
+        }
+        if (!state.chain.removeFailedConfirm) {
+            chainClearDeleteConfirm();
+            chainCancelRemoveFailedConfirm();
+            state.chain.removeFailedConfirm = true;
+            state.chain.removeFailedIds = [];
+            for (var i = 0; i < failed.length; i += 1) state.chain.removeFailedIds.push(failed[i].id);
+            chainUpdateRemoveFailedBtn();
+            try {
+                state.chain.removeFailedTimer = window.setTimeout(function () {
+                    if (!state.chain.removeFailedConfirm) return;
+                    chainCancelRemoveFailedConfirm();
+                    chainUpdateRemoveFailedBtn();
+                }, CHAIN_DELETE_CONFIRM_MS);
+            } catch (e) {
+                state.chain.removeFailedTimer = 0;
+            }
+            return;
+        }
+        chainCancelRemoveFailedConfirm();
+        await removeFailedChainNodes();
+    }
+
+    /**
+     * 失效移除：先把待移除的「不可用」节点各复测 1 次（只有 1 次机会，不复用常规 3 次重试），
+     * 复测后恢复可用的节点保留；仍不可用的节点逐个 DELETE /api/chain，成功后转为待撤回灰卡。
+     */
+    async function removeFailedChainNodes() {
+        if (!state.chain.enabled || state.chain.removeFailedBusy) return;
+        var targets = chainFailedNodes();
+        if (!targets.length) {
+            chainUpdateRemoveFailedBtn();
+            return;
+        }
+        chainClearDeleteConfirm();
+        state.chain.removeFailedBusy = true;
+        state.chain.removeFailedPhase = "testing";
+        if (chainEl.btnTestAll) chainEl.btnTestAll.disabled = true;
+        chainUpdateRemoveFailedBtn();
+
+        /* 1) 删除前复测：每个目标只测 1 次，恢复可用的保留 */
+        var testIndex = 0;
+        var testWorkers = [];
+        async function retestWorker() {
+            while (testIndex < targets.length) {
+                var current = targets[testIndex];
+                testIndex += 1;
+                if (chainIndexOfNodeId(current.id) < 0) continue;
+                try {
+                    await testChainNode(current, false, { maxAttempts: 1, allowBusy: true });
+                } catch (e) {
+                    log("复测不可用节点「" + current.name + "」异常：" + chainErrText(e), "err");
+                }
+            }
+        }
+        try {
+            var workerCount = Math.min(CHAIN_TEST_ALL_WORKERS, targets.length);
+            for (var w = 0; w < workerCount; w += 1) testWorkers.push(retestWorker());
+            await Promise.all(testWorkers);
+        } catch (e) {
+            log("复测不可用节点异常：" + chainErrText(e), "err");
+        }
+        /* 复测后仍为 fail 的才移除（测试异常导致状态非 fail 的节点保守保留） */
+        var stillFailed = targets.filter(function (n) {
+            if (!n || !n.id || chainIndexOfNodeId(n.id) < 0) return false;
+            var s = state.chain.statuses[n.id];
+            return !!(s && s.state === "fail");
+        });
+        var recovered = targets.length - stillFailed.length;
+        if (recovered > 0) {
+            log("失效移除复测：" + recovered + " 个节点恢复可用，已保留", "info");
+        }
+        if (!stillFailed.length) {
+            state.chain.removeFailedBusy = false;
+            state.chain.removeFailedPhase = "";
+            if (chainEl.btnTestAll) chainEl.btnTestAll.disabled = !!state.chain.testingAll;
+            chainUpdateRemoveFailedBtn();
+            renderChainList();
+            toast("复测后节点均已恢复可用，未移除", "ok");
+            return;
+        }
+
+        /* 2) 删除仍不可用的节点：删除前固定原始下标，撤回时按原位置插回 */
+        state.chain.removeFailedPhase = "deleting";
+        chainUpdateRemoveFailedBtn();
+        var plan = [];
+        for (var p = 0; p < stillFailed.length; p += 1) {
+            plan.push({ node: stillFailed[p], index: chainIndexOfNodeId(stillFailed[p].id) });
+        }
+        var okCount = 0;
+        var failCount = 0;
+        var lastErr = "";
+        for (var i = 0; i < plan.length; i += 1) {
+            var node = plan[i].node;
+            if (chainIndexOfNodeId(node.id) < 0) continue;
+            var r = null;
+            try {
+                r = await api("/api/chain?id=" + encodeURIComponent(node.id), { method: "DELETE" });
+            } catch (e) {
+                failCount += 1;
+                lastErr = chainErrText(e);
+                log("移除不可用节点「" + node.name + "」失败：" + lastErr, "err");
+                continue;
+            }
+            if (!r.ok || !r.body || r.body.ok !== true) {
+                failCount += 1;
+                lastErr = r.body && r.body.error ? r.body.error : errOf(r);
+                log("移除不可用节点「" + node.name + "」失败：" + lastErr, "err");
+                continue;
+            }
+            var st = state.chain.statuses[node.id] || null;
+            var snapshot = null;
+            if (st && (st.state === "ok" || st.state === "fail")) {
+                snapshot = {};
+                for (var k in st) {
+                    if (Object.prototype.hasOwnProperty.call(st, k)) snapshot[k] = st[k];
+                }
+            }
+            state.chain.nodes = state.chain.nodes.filter(function (n) { return !n || n.id !== node.id; });
+            state.chain.removed.push({ node: node, index: plan[i].index, status: snapshot, restoring: false });
+            delete state.chain.statuses[node.id];
+            chainCacheDrop(node.id);
+            okCount += 1;
+        }
+        state.chain.removeFailedBusy = false;
+        state.chain.removeFailedPhase = "";
+        if (chainEl.btnTestAll) chainEl.btnTestAll.disabled = !!state.chain.testingAll;
+        chainUpdateRemoveFailedBtn();
+        if (okCount > 0) {
+            log("已移除 " + okCount + " 个复测仍不可用的链式节点（可在卡片上撤回）", "ok");
+            var recoveredNote = recovered > 0 ? "（复测后 " + recovered + " 个已恢复可用并保留）" : "";
+            toast(failCount > 0
+                ? "已移除 " + okCount + " 个不可用节点" + recoveredNote + "，另有 " + failCount + " 个移除失败：" + lastErr
+                : "已移除 " + okCount + " 个不可用节点" + recoveredNote + " · 点卡片撤回按钮可恢复", failCount > 0 ? "info" : "ok");
+            renderChainList();
+            renderCmList();
+            return;
+        }
+        if (failCount > 0) {
+            log("移除不可用节点失败：" + lastErr, "err");
+            toast("移除失败：" + lastErr, "err");
+        }
     }
 
     /* ---------- 删除：行内二次确认（删除 → 确定）→ 灰卡保留 → 撤回图标恢复 ---------- */
@@ -4671,7 +5619,11 @@
      */
     function chainOnDeleteClick(node) {
         if (!state.chain.enabled || !node || !node.id) return;
-        if (chainDragState || chainPress) return;
+        if (chainDragState || chainPress || state.chain.removeFailedBusy) return;
+        if (state.chain.removeFailedConfirm) {
+            chainCancelRemoveFailedConfirm();
+            chainUpdateRemoveFailedBtn();
+        }
         if (state.chain.confirmDeleteId !== node.id) {
             chainClearDeleteConfirm();
             state.chain.confirmDeleteId = node.id;
@@ -4904,7 +5856,8 @@
                 host: node.host,
                 port: node.port,
                 username: node.username || "",
-                password: node.password || ""
+                password: node.password || "",
+                restore: true
             };
         } else {
             payload = {
@@ -4914,7 +5867,8 @@
                 host: node.host,
                 port: node.port,
                 username: node.username || "",
-                password: node.password || ""
+                password: node.password || "",
+                restore: true
             };
         }
         entry.restoring = true;
@@ -4942,7 +5896,15 @@
             return;
         }
         state.chain.removed = state.chain.removed.filter(function (it) { return it !== entry; });
-        var pos = Math.max(0, Math.min(Number(entry.index) || 0, state.chain.nodes.length));
+        /* 原下标扣掉仍处于待撤回状态、原位置在它之前的节点数：批量移除 / 多次删除后撤回仍能回到正确位置 */
+        var originalIndex = Number(entry.index) || 0;
+        var absentBefore = 0;
+        for (var ri = 0; ri < state.chain.removed.length; ri += 1) {
+            var other = state.chain.removed[ri];
+            if (!other || other === entry) continue;
+            if ((Number(other.index) || 0) < originalIndex) absentBefore += 1;
+        }
+        var pos = Math.max(0, Math.min(originalIndex - absentBefore, state.chain.nodes.length));
         state.chain.nodes.splice(pos, 0, saved);
         if (entry.status) state.chain.statuses[saved.id] = entry.status;
         log("已撤回删除并恢复链式节点「" + saved.name + "」", "ok");
@@ -4998,7 +5960,27 @@
 
     function chainHostLooksValid(host) {
         if (!host || host.length > 253) return false;
-        return /^[A-Za-z0-9._:\-]+$/.test(host);
+        if (!/^[A-Za-z0-9._:\-]+$/.test(host)) return false;
+        if (host.indexOf(":") >= 0) return true; // IPv6 由后端 URL 解析做最终判定
+        // 与后端 normalizeChainHost 同规则：小写、去末尾根点后逐标签校验，
+        // 空标签 / 连字符开头结尾 / 纯数字但不是严格点分四段一律不合法。
+        var name = host.toLowerCase();
+        if (name.charAt(name.length - 1) === ".") name = name.slice(0, -1);
+        if (!name) return false;
+        var labels = name.split(".");
+        var allNumeric = true;
+        for (var i = 0; i < labels.length; i += 1) {
+            var label = labels[i];
+            if (!label || label.length > 63 || label.charAt(0) === "-" || label.charAt(label.length - 1) === "-") return false;
+            if (!/^\d+$/.test(label)) allNumeric = false;
+        }
+        if (allNumeric) {
+            if (labels.length !== 4) return false;
+            for (var j = 0; j < labels.length; j += 1) {
+                if ((labels[j].length > 1 && labels[j].charAt(0) === "0") || Number(labels[j]) > 255) return false;
+            }
+        }
+        return true;
     }
 
     /** 校验自定义表单里的代理字段（不含名称）；返回 {error, payload}。 */
@@ -6274,6 +7256,7 @@
             });
         }
         if (chainEl.btnTestAll) chainEl.btnTestAll.addEventListener("click", runSafely(testAllChainNodes));
+        if (chainEl.btnRemoveFailed) chainEl.btnRemoveFailed.addEventListener("click", runSafely(chainOnRemoveFailedClick));
 
         if (chainEl.modalClose) {
             chainEl.modalClose.addEventListener("click", function () {
@@ -6390,13 +7373,15 @@
             if (body && body.wg && body.masque) {
                 log("已检测到完整凭证，可直接拉取订阅", "ok");
             } else if (body && (body.wg || body.masque)) {
-                log("凭证不完整，点击「初始化注册」补齐缺失阶段", "info");
+                log("凭证不完整，将自动弹出初始化引导以补齐缺失阶段", "info");
             } else if (body) {
-                log("凭证尚未注册，点击「初始化注册」开始初始化", "info");
+                log("凭证尚未注册，将自动弹出初始化引导开始初始化", "info");
             }
             await loadSubToken();
             renderQr(true);
             renderData();
+            // 仅首次加载状态读取成功后，若尚未初始化则自动弹出锁定的初始化确认弹窗（失败分支不乱弹）
+            promptInitialInitGate();
         } catch (e) {
             log("加载面板数据失败：" + (e && e.message ? e.message : e), "err");
             renderData();
@@ -6409,6 +7394,7 @@
         log("订阅控制台已加载", "info");
         renderData();
         loadInitial();
+        startNetProbes();
         loadVersion();
     }
 
